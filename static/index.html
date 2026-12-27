@@ -1,0 +1,461 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="darkreader-lock"><!-- the page has its own dark theme -->
+<link rel="icon" href="/static/icon.ico">
+<title>Paperdesk</title>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600;750&display=swap" rel="stylesheet">
+<style>
+/* Page flags carry the colour: one per family of fields. Everything else stays quiet. */
+:root{color-scheme:light dark;
+  --desk:#dfe8e6;--sheet:#fff;--ink:#17302d;--mute:#526a66;--line:#d3dedb;--act:#0b5d50;--on-act:#fff;
+  --soft:#eef4f2;--mark:#ffe27a;--warn:#9b2c1f;
+  --learn:#f5b800;--lang:#ee6a9b;--sense:#f0803c;--sys:#3f93e0;--soft-eng:#8b74d6;--other:#93a5a1}
+@media(prefers-color-scheme:dark){:root{
+  --desk:#142421;--sheet:#1d312d;--ink:#e6efec;--mute:#a3b8b3;--line:#334944;--act:#7fd6c2;--on-act:#0d2521;
+  --soft:#263d38;--mark:#7a6410;--warn:#ffab9c}}
+*{box-sizing:border-box;margin:0;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--mute) 45%,transparent) transparent}
+html,body{height:100%}
+body{font:16px/1.5 "Atkinson Hyperlegible Next",system-ui,sans-serif;color:var(--ink);background:var(--desk);
+  display:grid;grid-template:auto minmax(0,1fr)/210px minmax(0,1fr) minmax(360px,430px);column-gap:28px;padding:0 24px}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;padding:0}
+:focus-visible{outline:3px solid var(--act);outline-offset:2px;border-radius:3px}
+[hidden]{display:none!important}
+a{color:inherit}
+
+header{grid-column:1/3;display:flex;align-items:center;gap:28px;padding:18px 0}
+h1{font-size:1.5rem;font-weight:750;letter-spacing:-.02em;width:182px;flex:none}
+#find{flex:1;display:flex;gap:10px;min-width:0}
+#q{flex:1;min-width:0;background:var(--sheet);border:1px solid transparent;border-radius:8px;padding:11px 14px}
+.primary{background:var(--act);color:var(--on-act);font-weight:600;border-radius:8px;padding:10px 18px}
+
+nav{overflow-y:auto;padding:4px 4px 24px}
+nav button{display:flex;align-items:center;gap:10px;width:100%;padding:6px 8px;border-radius:6px;text-align:left;font-size:.95rem}
+nav button::before{content:"";width:16px;height:10px;flex:none;border-radius:2px 5px 5px 2px;background:var(--flag,var(--other))}
+nav button:hover{background:color-mix(in srgb,var(--sheet) 55%,transparent)}
+nav button[aria-pressed=true]{background:var(--sheet);font-weight:600}
+nav .gap{margin-top:14px}
+#kept{margin-left:auto;color:var(--mute);font-weight:400}
+
+main{overflow-y:auto;padding:0 4px 32px 22px}
+.bar{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;padding:4px 0 12px;font-size:.92rem;color:var(--mute)}
+#state{flex:1 1 240px}
+.bar label{display:flex;gap:6px;align-items:center;cursor:pointer}
+.bar select{background:var(--sheet);border:1px solid var(--line);border-radius:6px;padding:4px 8px;color:var(--ink)}
+input[type=checkbox]{accent-color:var(--act);width:17px;height:17px}
+#list{background:var(--sheet);border-radius:4px 12px 12px 4px}
+article{position:relative;padding:20px 28px;border-top:1px solid var(--line)}
+article:first-child{border-top:0}
+article::before{content:"";position:absolute;left:-14px;top:25px;width:22px;height:14px;
+  background:var(--flag);border-radius:5px 2px 2px 5px;transition:left .25s,width .25s}
+article.kept::before{left:-22px;width:42px}
+h2{font-size:1.1rem;font-weight:600;line-height:1.35;max-width:68ch;text-wrap:pretty}
+h2 a,.src a{text-decoration:none}
+h2 a:hover,.src a:hover{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+.meta{color:var(--mute);font-size:.9rem;margin-top:4px}
+.survey{background:var(--mark);color:var(--ink);padding:0 6px;border-radius:3px;margin-right:8px}
+.abs{margin-top:8px;max-width:72ch;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.open .abs{display:block}
+.acts{display:flex;gap:18px;margin-top:8px;font-size:.92rem}
+.acts button{color:var(--act);font-weight:600;padding:3px 0}
+.acts button:hover{text-decoration:underline;text-underline-offset:3px}
+mark{background:var(--mark);color:inherit;border-radius:2px}
+.empty{padding:36px 28px;color:var(--mute);max-width:56ch}
+#more{display:block;margin:16px auto 0;color:var(--act);font-weight:600;padding:8px 16px}
+
+aside{grid-column:3;grid-row:1/3;background:var(--sheet);margin:18px 0;border-radius:12px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.top{display:flex;justify-content:space-between;align-items:baseline;padding:18px 20px 6px}
+.top h2{font-size:1.15rem}
+#fresh{color:var(--act);font-weight:600;font-size:.92rem}
+#log{flex:1;overflow-y:auto;padding:8px 20px 20px}
+#hello p{color:var(--mute);margin-bottom:12px}
+#hello button{display:block;width:100%;text-align:left;background:var(--soft);border-radius:8px;padding:10px 14px;margin-bottom:8px}
+#hello button:hover{background:var(--line)}
+.you{background:var(--soft);padding:9px 14px;border-radius:12px 12px 2px 12px;margin:18px 0 12px 36px;width:fit-content;margin-left:auto;max-width:88%;overflow-wrap:anywhere}
+.step{color:var(--mute);font-size:.92rem}
+.step.busy::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--act);margin-right:9px;animation:pulse 1.2s infinite alternate}
+@keyframes pulse{to{opacity:.2}}
+.bot{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:10px}
+.bot.bad{color:var(--warn)}
+.bot button{color:var(--act);font-weight:600}
+ol{list-style:none;padding:0;margin-top:14px}
+.src{display:grid;grid-template-columns:28px 1fr auto;gap:2px 8px;padding:9px 0;border-top:1px solid var(--line);font-size:.93rem;line-height:1.35;scroll-margin:20px}
+.src b{background:var(--flag);color:#17302d;border-radius:2px 6px 6px 2px;width:24px;height:20px;line-height:20px;text-align:center;font-size:.82rem}
+.src .meta{grid-column:2;margin:0}
+.src button{color:var(--act);font-weight:600;align-self:start}
+.src.lit{background:var(--soft)}
+#ask{border-top:1px solid var(--line);padding:14px 20px 16px}
+#m{width:100%;resize:none;border:1px solid var(--line);border-radius:8px;background:var(--sheet);padding:10px 12px;display:block;field-sizing:content;min-height:68px;max-height:180px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:10px}
+.row label{display:flex;gap:8px;align-items:center;font-size:.92rem;cursor:pointer}
+#tabs{display:none}
+#who{font-weight:600;white-space:nowrap;padding:10px 16px;border-radius:8px;color:var(--act);border:1px solid var(--act)}
+#who.on::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--act);margin-right:8px}
+dialog{margin:auto;width:min(620px,calc(100vw - 24px));max-height:min(680px,calc(100vh - 40px));border:0;border-radius:12px;padding:22px 24px;background:var(--sheet);color:var(--ink)}
+dialog::backdrop{background:rgb(10 28 25/.55)}
+.top.in{padding:0 0 10px}
+.top.in button,.person button,#where button{color:var(--act);font-weight:600}
+#where{background:var(--soft);border-radius:8px;padding:14px 16px;margin-bottom:16px}
+#where b{display:block;font-size:1.25rem;font-weight:600;overflow-wrap:anywhere;user-select:all}
+#where .acts{margin-top:10px;align-items:center}
+#where button.primary{color:var(--on-act);padding:8px 16px}
+.person{display:grid;grid-template-columns:1fr auto;gap:2px 16px;align-items:center;padding:14px 0;border-top:1px solid var(--line)}
+.person input{border:1px solid var(--line);border-radius:6px;background:none;padding:5px 9px;font-weight:600;width:100%;max-width:300px}
+.person .meta{grid-column:1/-1;margin:0}
+.person .now{color:var(--act);font-weight:600}
+
+@media(max-width:1180px){
+  body{grid-template:auto auto minmax(0,1fr)/minmax(0,1fr) minmax(330px,390px);column-gap:20px;padding:0 16px}
+  header{grid-column:1;gap:16px}h1{width:auto}
+  nav{grid-column:1;display:flex;gap:4px;overflow-x:auto;padding:0 0 10px}
+  nav button{width:auto;white-space:nowrap}nav .gap{margin:0}
+  main{grid-column:1}aside{grid-column:2;grid-row:1/4}
+}
+@media(max-width:780px){
+  body{display:flex;flex-direction:column;padding:0 12px}
+  header{flex-wrap:wrap;gap:8px;padding:12px 0}h1{width:100%;font-size:1.25rem}
+  nav{flex:none}main{flex:1;padding-right:0}article{padding:16px 18px}
+  aside{flex:1;margin:12px 0}
+  body:not(.asking) aside,.asking header,.asking nav,.asking main{display:none}
+  #tabs{display:flex;order:9;gap:8px;padding:8px 0 10px}
+  #tabs button{flex:1;padding:10px;border-radius:8px;font-weight:600}
+  #tabs button[aria-pressed=true]{background:var(--sheet)}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Paperdesk</h1>
+  <form id="find" role="search">
+    <input id="q" type="search" placeholder="Search titles, abstracts and authors" aria-label="Search papers">
+    <button class="primary">Search</button>
+  </form>
+  <button id="who" hidden>Start hosting</button>
+</header>
+<nav id="fields" aria-label="Fields"></nav>
+<main>
+  <div class="bar">
+    <span id="state" role="status">Loading papers</span>
+    <label><input type="checkbox" id="surveys"> Surveys only</label>
+    <label id="order" hidden>Sort by <select id="sort"><option value="">Best match</option><option value="newest">Newest</option></select></label>
+  </div>
+  <div id="list"></div>
+  <button id="more" hidden>Show more papers</button>
+</main>
+<aside aria-label="Ask for sources">
+  <div class="top"><h2>Ask for sources</h2><button id="fresh" hidden>New question</button></div>
+  <div id="log">
+    <div id="hello">
+      <p>Describe what you're working on in your own words. You'll get papers that fit, and what each one adds.</p>
+      <p id="seen" hidden>The person hosting this can see that you're connected, but not your questions.</p>
+      <button>I want to understand vector databases</button>
+      <button>How do I stop a language model from making things up?</button>
+      <button>Latest papers on robot grasping</button>
+    </div>
+  </div>
+  <form id="ask">
+    <textarea id="m" rows="2" placeholder="What are you looking for?" aria-label="Your question"></textarea>
+    <div class="row">
+      <label title="Lists matching papers without a written answer. Doesn't need Ollama."><input type="checkbox" id="only"> Sources only (faster)</label>
+      <button class="primary" id="send">Ask</button>
+    </div>
+  </form>
+</aside>
+<dialog id="people" aria-labelledby="ptitle">
+  <div class="top in"><h2 id="ptitle">Hosting</h2><button id="shut">Close</button></div>
+  <div id="where"></div>
+  <div id="plist"></div>
+</dialog>
+<div id="tabs"><button aria-pressed="true">Papers</button><button aria-pressed="false">Ask</button></div>
+<script>
+const $ = id => document.getElementById(id);
+const FIELDS = [
+  ["learn", {"cs.AI":"AI", "cs.LG":"Machine learning"}],
+  ["lang", {"cs.CL":"Language and NLP", "cs.IR":"Search and retrieval"}],
+  ["sense", {"cs.CV":"Computer vision", "cs.RO":"Robotics", "cs.HC":"Human-computer interaction"}],
+  ["sys", {"cs.DB":"Databases", "cs.DC":"Distributed and cloud", "cs.NI":"Networking", "cs.OS":"Operating systems", "cs.AR":"Hardware"}],
+  ["soft-eng", {"cs.SE":"Software engineering", "cs.PL":"Programming languages", "cs.CR":"Security", "cs.DS":"Algorithms"}]];
+const flagOf = {}, nameOf = {};
+for (const [flag, group] of FIELDS) for (const [c, n] of Object.entries(group)) { flagOf[c] = `var(--${flag})`; nameOf[c] = n; }
+
+// arXiv and model text is untrusted: build with text nodes only, never innerHTML
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
+const link = p => { const a = el("a", p.title); a.href = p.url; a.target = "_blank"; a.rel = "noopener"; return a; };
+const flag = (node, p) => { node.style.setProperty("--flag", flagOf[p.category] || "var(--other)"); return node; };
+const button = (text, act) => { const b = el("button", text); b.type = "button"; b.onclick = act; return b; };
+function marked(node, text, q) {
+  const terms = q.toLowerCase().match(/[a-z0-9]{3,}/g);
+  if (!terms) { node.append(text); return node; }
+  text.split(new RegExp("\\b((?:" + terms.join("|") + ")\\w*)", "gi"))
+    .forEach((part, i) => node.append(i % 2 ? el("mark", part) : part));
+  return node;
+}
+function byline(p) {
+  const who = p.authors.split(", ");
+  return `${who.slice(0, 3).join(", ")}${who.length > 3 ? " and others" : ""}`;
+}
+const day = d => new Date(d + "T12:00").toLocaleDateString(undefined, {day:"numeric", month:"short", year:"numeric"});
+
+function bibtex(p) {
+  const who = p.authors.split(", "), year = p.published.slice(0, 4);
+  const key = who[0].split(" ").pop().toLowerCase().replace(/[^a-z]/g, "") + year + (p.title.toLowerCase().match(/[a-z]{4,}/) || ["paper"])[0];
+  return `@misc{${key},\n  title = {${p.title}},\n  author = {${who.join(" and ")}},\n  year = {${year}},\n  eprint = {${p.id}},\n  archivePrefix = {arXiv},\n  primaryClass = {${p.category}},\n  url = {${p.url}}\n}`;
+}
+async function copy(b, text) {
+  const label = b.textContent;
+  let ok = true;
+  try { await navigator.clipboard.writeText(text); }
+  catch {  // browsers block the clipboard on plain http, which is how other PCs connect
+    const t = el("textarea", text); t.style.cssText = "position:fixed;opacity:0";
+    (b.closest("dialog") || document.body).append(t); t.select(); ok = document.execCommand("copy"); t.remove(); b.focus();
+  }
+  b.textContent = ok ? "Copied" : "Couldn't copy";
+  setTimeout(() => b.textContent = label, 1600);
+}
+
+// a paper can be on screen twice (list and chat), so every save button follows the same state
+function saver(p, node) {
+  const b = button("", async () => {
+    const saved = !(b.getAttribute("aria-pressed") === "true");
+    try {
+      const r = await fetch("/api/saved", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({id:p.id, saved})});
+      const d = await r.json();
+      document.querySelectorAll("[data-paper]").forEach(n => { if (n.dataset.paper === p.id) n.show(saved); });
+      $("kept").textContent = d.saved || "";
+    } catch { b.textContent = "Couldn't save"; }
+  });
+  node.dataset.paper = p.id;
+  node.show = on => { p.saved = on; node.classList.toggle("kept", on); b.setAttribute("aria-pressed", on); b.textContent = on ? "Saved" : "Save"; };
+  node.show(!!p.saved);
+  return b;
+}
+
+/* ---- papers ---- */
+let view = {cat:"", saved:false}, shown = 0, ticket = 0, timer;
+function pickField(cat, saved) {
+  view = {cat, saved};
+  document.querySelectorAll("nav button").forEach(b => b.setAttribute("aria-pressed", b.dataset.key === (saved ? "saved" : cat)));
+  load();
+}
+{
+  const add = (key, text, cls) => {
+    const b = button(text, () => pickField(key === "saved" ? "" : key, key === "saved"));
+    b.dataset.key = key; b.className = cls || ""; b.setAttribute("aria-pressed", key === "");
+    if (flagOf[key]) b.style.setProperty("--flag", flagOf[key]);
+    $("fields").append(b); return b;
+  };
+  add("", "All papers");
+  const n = el("span"); n.id = "kept"; add("saved", "Saved").append(n);
+  for (const [, group] of FIELDS) Object.entries(group).forEach(([c, name], i) => add(c, name, i ? "" : "gap"));
+}
+function row(p, q) {
+  const art = flag(el("article"), p), h = el("h2"), a = link(p), meta = el("p", "", "meta");
+  a.textContent = ""; h.append(marked(a, p.title, q));
+  if (p.survey) meta.append(el("span", "Survey", "survey"));
+  meta.append(`${byline(p)}, ${day(p.published)}, ${nameOf[p.category] || p.category}`);
+  const abs = marked(el("p", "", "abs"), p.abstract, q), acts = el("div", "", "acts");
+  const read = button("Read abstract", () => {
+    const open = art.classList.toggle("open"); read.textContent = open ? "Show less" : "Read abstract"; read.setAttribute("aria-expanded", open);
+  });
+  read.setAttribute("aria-expanded", "false");
+  const cite = button("Copy citation", () => copy(cite, bibtex(p)));
+  acts.append(saver(p, art), read, cite);
+  art.append(h, meta, abs, acts);
+  return art;
+}
+async function load(more) {
+  const q = $("q").value.trim(), mine = ++ticket;
+  const ask = {q, cat:view.cat, sort:$("sort").value, offset:more ? shown : 0};
+  if ($("surveys").checked) ask.surveys = 1;
+  if (view.saved) ask.saved = 1;
+  try {
+    const d = await (await fetch("/api/papers?" + new URLSearchParams(ask))).json();
+    if (mine !== ticket) return;  // a newer search has started
+    if (d.error && d.matches === undefined) return blocked();
+    if (d.matches === undefined) { $("state").textContent = "Paperdesk has been updated. Close it and start it again to use the new version."; return; }
+    const rows = d.papers.map(p => row(p, q));
+    if (more) $("list").append(...rows); else { $("list").replaceChildren(...rows); document.querySelector("main").scrollTop = 0; }
+    shown = (more ? shown : 0) + rows.length;
+    $("more").hidden = shown >= d.matches;
+    $("order").hidden = !q;  // without a search the list is always newest first
+    if (!shown) $("list").append(el("p", d.total === 0 ? "Fetching the first papers from arXiv. They'll appear here in a few seconds."
+      : view.saved && !d.saved ? "Nothing saved yet. Choose Save on any paper to keep it here. Only you can see this list."
+      : "No papers match. Try fewer words, or choose All papers. Ask for sources also searches the rest of arXiv.", "empty"));
+    tell(d); watch(d);
+  } catch { if (mine === ticket) $("state").textContent = "Paperdesk isn't running. Open it again."; }
+}
+function tell(d) {
+  const n = d.matches, all = d.matches === d.total;
+  $("kept").textContent = d.saved || "";
+  $("state").textContent = `${n.toLocaleString()} ${n === 1 ? "paper" : "papers"}` + (all ? "" : ` of ${d.total.toLocaleString()}`)
+    + (d.error ? `. ${d.error}` : d.filling ? `. Adding more from arXiv, part ${d.filling}` : d.updating ? ". Checking arXiv for new ones" : "");
+}
+// while papers are arriving, update the count without moving what's being read
+function watch(d) {
+  clearTimeout(timer);
+  if (d.updating || d.filling) timer = setTimeout(() => {
+    if (!shown) load(); else poll();
+  }, 5000);
+}
+async function poll() {
+  const mine = ticket, ask = {q:$("q").value.trim(), cat:view.cat};
+  if ($("surveys").checked) ask.surveys = 1;
+  if (view.saved) ask.saved = 1;
+  try {
+    const d = await (await fetch("/api/papers?" + new URLSearchParams(ask))).json();
+    if (mine === ticket) { tell(d); $("more").hidden = shown >= d.matches; watch(d); }
+  } catch { $("state").textContent = "Paperdesk isn't running. Open it again."; }
+}
+$("find").onsubmit = e => { e.preventDefault(); load(); };
+$("q").addEventListener("input", () => { if (!$("q").value) load(); });
+$("sort").onchange = $("surveys").onchange = () => load();
+$("more").onclick = () => load(true);
+
+/* ---- people: only the host PC sees this ---- */
+function blocked() { document.body.replaceChildren(el("p", "The person hosting Paperdesk has blocked this device.", "empty")); }
+let hosting = false;
+function tellHosting(on, n) {
+  hosting = on; $("who").classList.toggle("on", on);
+  $("who").textContent = on ? `Hosting, ${n} online` : "Start hosting";
+}
+async function setHosting(on) {
+  $("where").replaceChildren(el("p", on ? "Starting" : "Stopping"));
+  showPeople({on}, "/api/hosting");
+}
+async function beat() {
+  try {
+    const r = await fetch("/api/ping", {method:"POST"});
+    if (r.status === 403) return blocked();
+    const d = await r.json();
+    $("who").hidden = !d.host; $("seen").hidden = d.host;
+    if (d.host) tellHosting(d.hosting, d.online);
+    if ($("people").open && !$("people").contains(document.activeElement?.closest("input"))) showPeople();
+  } catch {}  // load() reports a stopped server
+}
+function ago(s) {
+  const [n, unit] = s < 3600 ? [Math.max(1, Math.round(s / 60)), "minute"] : s < 86400 ? [Math.round(s / 3600), "hour"] : [Math.round(s / 86400), "day"];
+  return `${n} ${unit}${n === 1 ? "" : "s"} ago`;
+}
+const count = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
+async function showPeople(change, path = "/api/people") {
+  try {
+    const d = await (await fetch(path, change && {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(change)})).json();
+    if (!d.people) { $("where").replaceChildren(el("p", `Couldn't change hosting. ${d.error || ""}`), button("Try again", () => setHosting(!hosting))); return; }
+    tellHosting(d.hosting, d.people.filter(p => p.online).length);
+    const acts = el("div", "", "acts");
+    if (d.hosting) {
+      const c = button("Copy address", () => copy(c, d.address)); c.hidden = !d.address;
+      acts.append(c, button("Stop hosting", () => setHosting(false)));
+      $("where").replaceChildren(el("p", d.address ? "Others on your network can open" : "Waiting for a network connection."), d.address ? el("b", d.address) : "",
+        el("p", "There's no password, so only host on a network you trust.", "meta"), acts);
+    } else {
+      const go = button("Start hosting", () => setHosting(true)); go.className = "primary"; acts.append(go);
+      $("where").replaceChildren(el("p", "Hosting is off. Only this PC can open Paperdesk."), acts);
+    }
+    $("plist").replaceChildren(...d.people.map(p => {
+      const row = el("div", "", "person"), name = el("input"), meta = el("p", "", "meta");
+      name.value = p.name; name.placeholder = "Add a name"; name.maxLength = 40; name.setAttribute("aria-label", `Name for ${p.device}, ${p.address}`);
+      name.onchange = () => showPeople({owner:p.owner, name:name.value});
+      name.onkeydown = e => { if (e.key === "Enter") name.blur(); };
+      meta.append(p.blocked ? "Blocked" : p.online ? el("span", "Online now", "now") : `Last here ${ago(p.ago)}`,
+        `, ${p.device}, ${p.address}, ${count(p.questions, "question")}, ${p.saved} saved`);
+      row.append(name, button(p.blocked ? "Unblock" : "Block", () => showPeople({owner:p.owner, blocked:!p.blocked})), meta);
+      return row;
+    }));
+    if (!d.people.length) $("plist").append(el("p", "Nobody else has opened Paperdesk yet.", "meta"));
+  } catch { $("plist").replaceChildren(el("p", "Couldn't load the list. Check that Paperdesk is still running.", "meta")); }
+}
+$("who").onclick = () => { $("people").showModal(); hosting ? showPeople() : setHosting(true); };
+$("shut").onclick = () => $("people").close();
+$("people").onclick = e => { if (e.target === $("people")) $("people").close(); };
+beat(); setInterval(beat, 30000);
+
+/* ---- asking ---- */
+let past = [], running = null;
+const bottom = () => { $("log").scrollTop = $("log").scrollHeight; };
+function rich(node, text, list) {  // **bold** and [1] only
+  node.replaceChildren();
+  text.replace(/^#+ /gm, "").split(/(\*\*[^*\n]+\*\*|\[\d+(?:, ?\d+)*\])/).forEach((part, i) => {
+    if (!(i % 2)) return node.append(part);
+    if (part[0] === "*") return rich(node.appendChild(el("strong")), part.slice(2, -2), list);
+    node.append("[");
+    part.slice(1, -1).split(/, ?/).forEach((n, k) => {
+      if (k) node.append(", ");
+      const target = list && list.children[n - 1];
+      node.append(target ? button(n, () => {
+        list.querySelectorAll(".lit").forEach(x => x.classList.remove("lit"));
+        target.classList.add("lit"); target.scrollIntoView({block:"nearest", behavior:"smooth"});
+      }) : n);
+    });
+    node.append("]");
+  });
+}
+function source(p, i) {
+  const li = flag(el("li", "", "src"), p), meta = el("p", "", "meta");
+  if (p.survey) meta.append(el("span", "Survey", "survey"));
+  meta.append(`${byline(p)}, ${p.published.slice(0, 4)}`);
+  li.append(el("b", String(i + 1)), link(p), saver(p, li), meta);
+  return li;
+}
+async function ask(message) {
+  $("hello").hidden = true; $("fresh").hidden = false;
+  const step = el("p", "Starting", "step busy"), reply = el("p", "", "bot"), list = el("ol"), status = el("div");
+  step.setAttribute("role", "status");
+  status.append(step, reply, list);
+  $("log").append(el("p", message, "you"), status); bottom();
+  const stop = running = new AbortController();
+  $("send").textContent = "Stop";
+  let text = "", terms = "", count = 0, failed = "";
+  const take = e => {
+    const stay = $("log").scrollHeight - $("log").scrollTop - $("log").clientHeight < 60;
+    if (e.terms) terms = e.terms.join(", ");
+    if (e.step) step.textContent = e.terms ? `${e.step} for ${terms}` : e.step;
+    if (e.sources) { count = e.sources.length; list.append(...e.sources.map(source)); }
+    if (e.text) { text += e.text; rich(reply, text, list); }
+    if (e.error) failed = e.error;
+    if (stay && !e.sources) bottom();
+  };
+  try {
+    const r = await fetch("/api/chat", {method:"POST", signal:stop.signal, headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({message, history:past, sources_only:$("only").checked})});
+    if (r.status === 403) return blocked();
+    if (!r.ok) throw new Error();
+    const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+    for (let rest = "";;) {
+      const {done, value} = await reader.read(); if (done) break;
+      const lines = (rest + value).split("\n"); rest = lines.pop();
+      lines.forEach(l => take(JSON.parse(l)));
+    }
+  } catch { failed = stop.signal.aborted ? "Stopped." : "The connection to Paperdesk was lost. Check that it's still running, then ask again."; }
+  step.classList.remove("busy");
+  step.textContent = terms ? `Searched for ${terms}` : ""; step.hidden = !terms;
+  if (failed) { const p = el("p", failed, stop.signal.aborted ? "step" : "bot bad"); list.before(p); }
+  if (stop === running) { running = null; $("send").textContent = "Ask"; }
+  if (status.isConnected) past.push({role:"user", content:message}, {role:"assistant", content:text || `Listed ${count} papers.`});
+}
+$("ask").onsubmit = e => {
+  e.preventDefault();
+  if (running) return running.abort();
+  const message = $("m").value.trim(); if (!message) return $("m").focus();
+  $("m").value = ""; ask(message);
+};
+$("m").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!running) $("ask").requestSubmit(); } };
+$("hello").querySelectorAll("button").forEach(b => { b.type = "button"; b.onclick = () => { if (!running) ask(b.textContent); }; });
+$("fresh").onclick = () => {
+  if (running) running.abort();
+  past = []; [...$("log").children].forEach(c => { if (c.id !== "hello") c.remove(); });
+  $("hello").hidden = false; $("fresh").hidden = true; $("m").focus();
+};
+$("only").checked = localStorage.getItem("only") === "1";
+$("only").onchange = () => localStorage.setItem("only", $("only").checked ? "1" : "0");
+[...$("tabs").children].forEach((b, i) => b.onclick = () => {
+  document.body.classList.toggle("asking", i === 1);
+  [...$("tabs").children].forEach((x, k) => x.setAttribute("aria-pressed", k === i));
+});
+load();
+</script>
+</body>
+</html>
