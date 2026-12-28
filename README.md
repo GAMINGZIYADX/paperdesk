@@ -37,7 +37,7 @@ Run `run.bat` on Windows, or `./run.sh` on macOS and Linux, then open http://127
 
 Browsing, searching and **Sources only** work without this step.
 
-1. Install [Ollama](https://ollama.com/download) and leave it running.
+1. Install [Ollama](https://ollama.com/download). Paperdesk starts it when you ask a question, and it stays on after you close Paperdesk.
 2. Download a chat model:
    ```
    ollama pull qwen3:14b
@@ -118,7 +118,7 @@ OLLAMA_MODEL=qwen3:14b ./run.sh
 | Problem | What to do |
 |---|---|
 | "Paperdesk is already running outside this window" | Close the `run.bat` window. If it isn't open, another program is using port 5000, so set `PORT` to another number. |
-| "Ollama isn't answering" | Start Ollama and check that `ollama list` shows a chat model. You can use **Sources only** in the meantime. |
+| "Ollama isn't running" or "Ollama didn't start" | Open Ollama yourself and check that `ollama list` shows a chat model. Until then, Paperdesk lists papers that match your exact words. |
 | "Couldn't reach arXiv" | Check your connection. Paperdesk tries again every 10 minutes and each time it starts. |
 | The first answer is slow | Ollama is loading the model. It stays loaded for 15 minutes after each question. |
 | Another device can't connect | Check that it's on the same network, that hosting is on, and that Windows Firewall allows Python. If you allowed private networks only, your Wi-Fi also has to be set to **Private network** in Windows Settings > Network & internet. |
@@ -133,7 +133,7 @@ When you ask a question, Paperdesk:
 3. Shows the model up to 20 titles and abstracts, and keeps at most six that fit.
 4. Lists those papers, then has the model write the answer from their abstracts.
 
-If the model isn't available, steps 1 and 3 fall back to matching your own words.
+If the model isn't available, Paperdesk says so, matches your own words in place of steps 1 and 3, and skips the written answer.
 
 arXiv asks for at most one request every 3 seconds, so requests wait their turn. Repeated searches are remembered for an hour. New papers are fetched when Paperdesk starts and every 6 hours after that, going back to two weeks before the last complete check, so it catches up if it was closed for a while.
 
