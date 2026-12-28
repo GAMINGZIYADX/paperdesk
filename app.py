@@ -1,5 +1,5 @@
 """Paperdesk: recent CS papers from arXiv, local search, and an Ollama chat."""
-import json, logging, os, re, secrets, socket, sqlite3, sys, threading, time, urllib.parse, urllib.request
+import datetime, json, logging, os, re, secrets, socket, sqlite3, sys, threading, time, urllib.parse, urllib.request
 import xml.etree.ElementTree as ET
 from flask import Flask, Response, g, jsonify, request, send_from_directory
 from werkzeug.serving import make_server
@@ -16,8 +16,9 @@ latest new recent help relevant please which who why does do into be""".split())
 SURVEY = ["survey", "overview", "tutorial", "literature review", "systematic review", "a review"]
 NEWEST = re.compile(r"\b(newer|newest|latest|recent|recently|most current|sort(ed)? by date|"
                     r"new (papers?|ones|surveys?|research|work|articles?|publications?))\b", re.I)
-FIELDS = ["cs.AI", "cs.LG", "cs.CL", "cs.CV", "cs.DB", "cs.DC", "cs.SE", "cs.CR", "cs.NI", "cs.AR",
-          "cs.OS", "cs.DS", "cs.PL", "cs.HC", "cs.RO", "cs.IR"]
+SINCE = int(os.environ.get("PAPERS_SINCE", 2024))  # keep every CS paper from this year on
+PAGE = 2000  # the most arXiv sends at once
+DEEPEST = 10000  # arXiv fails when asked for results beyond this
 PLAN_SCHEMA = {"type": "object", "required": ["keywords", "understand"], "properties": {
     "understand": {"type": "boolean"},
     "keywords": {"type": "array", "minItems": 1, "maxItems": 4, "items": {
@@ -34,6 +35,7 @@ hosting_lock = threading.Lock()
 ONLINE = 90  # seconds since a page last checked in
 arxiv_lock = threading.Lock()
 arxiv_last = [0.0]  # when the last arXiv request finished
+asking = [0]  # chat searches under way; the library download lets them go first
 arxiv_cache = {}  # chat searches from the last hour
 status = {"updating": False, "filling": None, "error": None, "updated": None}
 
@@ -41,31 +43,40 @@ status = {"updating": False, "filling": None, "error": None, "updated": None}
 def db():
     con = sqlite3.connect(DB, timeout=30)
     con.row_factory = sqlite3.Row
-    con.create_function("is_survey", 1, lambda title: is_survey({"title": title}), deterministic=True)
+    con.execute("PRAGMA synchronous=NORMAL")
     return con
 
 
 def init():
-    with db() as con:
-        con.executescript("""
-        CREATE TABLE IF NOT EXISTS papers(id TEXT PRIMARY KEY, title TEXT, abstract TEXT,
-          authors TEXT, category TEXT, categories TEXT, published TEXT, url TEXT);
+    con = db()
+    con.execute("PRAGMA journal_mode=WAL")  # lets people read while papers are being added
+    con.create_function("is_survey", 1, lambda title: is_survey({"title": title}))
+    tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    old = "papers" in tables and "n" not in {r["name"] for r in con.execute("PRAGMA table_info(papers)")}
+    # the text lives only in fts, which keeps papers small enough to scan quickly
+    con.executescript("BEGIN;" + ("""
+        ALTER TABLE papers RENAME TO old_papers;
+        DROP INDEX IF EXISTS by_date;
+        DROP TABLE IF EXISTS fts;
+        DROP TABLE IF EXISTS filled;""" if old else "") + """
+        CREATE TABLE IF NOT EXISTS papers(n INTEGER PRIMARY KEY, id TEXT UNIQUE, category TEXT,
+          categories TEXT, published TEXT, survey INTEGER);
         CREATE INDEX IF NOT EXISTS by_date ON papers(published DESC, id DESC);
+        CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(title, abstract, authors,
+          tokenize='porter unicode61');
         CREATE TABLE IF NOT EXISTS saves(owner TEXT, id TEXT, added TEXT DEFAULT CURRENT_TIMESTAMP,
           PRIMARY KEY(owner, id));
         CREATE TABLE IF NOT EXISTS visitors(owner TEXT PRIMARY KEY, name TEXT DEFAULT '', device TEXT,
           address TEXT, seen REAL, questions INTEGER DEFAULT 0, blocked INTEGER DEFAULT 0);
-        CREATE TABLE IF NOT EXISTS filled(part TEXT PRIMARY KEY);
-        CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(id UNINDEXED, title, abstract, authors,
-          tokenize='porter unicode61');""")
-
-
-        # the list used to be shared; what was in it belongs to the person hosting
-        if con.execute("SELECT 1 FROM sqlite_master WHERE name='saved'").fetchone():
-            con.executescript("""BEGIN;
-            INSERT OR IGNORE INTO saves SELECT 'host', id, added FROM saved;
-            DROP TABLE saved;
-            COMMIT;""")
+        CREATE TABLE IF NOT EXISTS progress(part TEXT PRIMARY KEY, done TEXT);""" + ("""
+        INSERT INTO papers(id, category, categories, published, survey)
+          SELECT id, category, categories, published, is_survey(title) FROM old_papers;
+        INSERT INTO fts(rowid, title, abstract, authors)
+          SELECT p.n, o.title, o.abstract, o.authors FROM old_papers o JOIN papers p ON p.id=o.id;
+        DROP TABLE old_papers;""" if old else "") + ("""
+        INSERT OR IGNORE INTO saves SELECT 'host', id, added FROM saved;
+        DROP TABLE saved;""" if "saved" in tables else "") + "COMMIT;")
+    con.close()
 
 
 def clean(text):
@@ -73,37 +84,46 @@ def clean(text):
 
 
 def parse(xml):
-    out = []
-    for e in ET.fromstring(xml).findall(A + "entry"):
+    """The papers on this page, and how many match in total."""
+    out, feed = [], ET.fromstring(xml)
+    for e in feed.findall(A + "entry"):
         url = clean(e.findtext(A + "id"))
         if "/abs/" not in url:
             continue  # arXiv reports errors as entries too
         cats = [c.get("term") for c in e.findall(A + "category")]
         prim = e.find("{http://arxiv.org/schemas/atom}primary_category")
+        name = re.sub(r"v\d+$", "", url.split("/abs/")[1])
         out.append({
-            "id": re.sub(r"v\d+$", "", url.split("/abs/")[1]),
+            "id": name,
             "title": clean(e.findtext(A + "title")),
             "abstract": clean(e.findtext(A + "summary")),
             "authors": ", ".join(clean(a.findtext(A + "name")) for a in e.findall(A + "author")),
             "category": prim.get("term") if prim is not None else (cats[0] if cats else ""),
             "categories": " ".join(cats),
             "published": clean(e.findtext(A + "published"))[:10],
-            "url": url.replace("http://", "https://"),
+            "url": "https://arxiv.org/abs/" + name,
         })
-    return out
+    return out, int(feed.findtext("{http://a9.com/-/spec/opensearch/1.1/}totalResults") or 0)
 
 
 def save(papers):
-    with db() as con:
-        for p in papers:
-            old = con.execute("SELECT * FROM papers WHERE id=?", (p["id"],)).fetchone()
-            if old and dict(old) == p:
-                continue
-            con.execute("INSERT OR REPLACE INTO papers VALUES(:id,:title,:abstract,:authors,"
-                        ":category,:categories,:published,:url)", p)
-            if old:  # this delete reads the whole index, so only do it when needed
-                con.execute("DELETE FROM fts WHERE id=?", (p["id"],))
-            con.execute("INSERT INTO fts VALUES(:id,:title,:abstract,:authors)", p)
+    for i in range(0, len(papers), 500):  # short turns, so nobody waits long to save something
+        with db() as con:
+            for p in papers[i:i + 500]:
+                row = dict(p, survey=is_survey(p))
+                old = con.execute("SELECT p.*, f.title, f.abstract, f.authors FROM papers p "
+                                  "JOIN fts f ON f.rowid=p.n WHERE p.id=?", (p["id"],)).fetchone()
+                if not old:
+                    row["n"] = con.execute("INSERT INTO papers(id, category, categories, published, survey) "
+                                           "VALUES(:id,:category,:categories,:published,:survey)", row).lastrowid
+                    con.execute("INSERT INTO fts(rowid, title, abstract, authors) "
+                                "VALUES(:n,:title,:abstract,:authors)", row)
+                elif any(old[k] != row[k] for k in old.keys() if k != "n"):
+                    row["n"] = old["n"]
+                    con.execute("UPDATE papers SET category=:category, categories=:categories, "
+                                "published=:published, survey=:survey WHERE n=:n", row)
+                    con.execute("UPDATE fts SET title=:title, abstract=:abstract, authors=:authors "
+                                "WHERE rowid=:n", row)
 
 
 def arxiv(query, start=0, n=200, sort="submittedDate", timeout=60):
@@ -119,17 +139,56 @@ def arxiv(query, start=0, n=200, sort="submittedDate", timeout=60):
             arxiv_last[0] = time.time()
 
 
-def refresh(pages=5):
-    status.update(updating=True, error=None)
-    try:
-        for i in range(pages):
-            batch = arxiv("cat:cs.*", start=i * 200)
-            save(batch)
-            if not batch:
+def pull(first, last, extra=""):
+    """Save every CS paper submitted between two dates. Raises if arXiv keeps failing."""
+    query, start = f"cat:cs.* AND submittedDate:[{first:%Y%m%d}0000 TO {last:%Y%m%d}2359]{extra}", 0
+    while True:
+        empty = 0
+        for wait in (3, 15, 60, 0):
+            while asking[0]:
+                time.sleep(0.2)
+            try:
+                batch, total = arxiv(query, start=start, n=PAGE)
+                # arXiv sometimes sends an empty or short page by mistake, so only believe that
+                # nothing matches when it says so every time
+                empty += not batch and not total
+                if (not batch and empty < 4) or (wait and len(batch) < min(PAGE, total - start)):
+                    raise OSError("it sent an incomplete page")
+                status["error"] = None
                 break
+            except Exception as ex:
+                status["error"] = f"Couldn't reach arXiv: {ex}"
+                if not wait:
+                    raise
+                time.sleep(wait)
+        save(batch)
+        if total > DEEPEST and first < last:
+            middle = first + (last - first) // 2
+            pull(middle + datetime.timedelta(1), last, extra)
+            return pull(first, middle, extra)
+        start += PAGE
+        if start >= total:
+            return
+
+
+def mark(part, done):
+    with db() as con:
+        con.execute("INSERT OR REPLACE INTO progress VALUES(?,?)", (part, done))
+
+
+def refresh():
+    """Add everything new since the last complete check, however long ago that was."""
+    status["updating"] = True
+    today = datetime.datetime.now(datetime.timezone.utc).date()
+    try:
+        with db() as con:
+            last = con.execute("SELECT done FROM progress WHERE part='checked'").fetchone()
+        # papers can appear a few days after they were submitted, so look back a little
+        first = datetime.date.fromisoformat(last[0]) - datetime.timedelta(14) if last \
+            else today - datetime.timedelta(7)
+        pull(first, today)
+        mark("checked", today.isoformat())
         status["updated"] = time.strftime("%H:%M")
-    except Exception as ex:
-        status["error"] = f"Couldn't reach arXiv: {ex}"
     finally:
         status["updating"] = False
 
@@ -139,37 +198,49 @@ def title_is_survey():
 
 
 def fill():
-    """Once per field: add its recent papers and its surveys of any age. Resumes if stopped."""
-    parts = [(f, kind) for kind in ("surveys", "recent") for f in FIELDS]
+    """Once: add older surveys, then every CS paper since SINCE by month. Resumes if stopped."""
+    today = datetime.datetime.now(datetime.timezone.utc).date()
+    parts = {f"surveys before {SINCE}": (datetime.date(1990, 1, 1), datetime.date(SINCE - 1, 12, 31),
+                                         " AND " + title_is_survey())}
+    first = today.replace(day=1)
+    while first.year >= SINCE:
+        last = (first + datetime.timedelta(31)).replace(day=1) - datetime.timedelta(1)
+        parts[f"{first:%Y-%m}"] = (first, last)
+        first = (first - datetime.timedelta(1)).replace(day=1)
     with db() as con:
-        done = {r[0] for r in con.execute("SELECT part FROM filled")}
+        done = {r[0] for r in con.execute("SELECT part FROM progress")}
     try:
-        for i, (field, kind) in enumerate(parts):
-            if f"{field} {kind}" in done:
-                continue
-            status["filling"] = f"{i + 1} of {len(parts)}"
-            batch = (arxiv(f"cat:{field} AND {title_is_survey()}", sort="relevance")
-                     if kind == "surveys" else arxiv(f"cat:{field}"))
-            save(batch)
-            if batch:  # arXiv sometimes sends an empty page; try that part again next time
-                with db() as con:
-                    con.execute("INSERT OR IGNORE INTO filled VALUES(?)", (f"{field} {kind}",))
-            time.sleep(2)  # let a waiting chat search go first
-    except Exception as ex:
-        status["error"] = f"Couldn't reach arXiv: {ex}"
+        for i, (part, span) in enumerate(parts.items(), 1):
+            if part not in done:
+                status["filling"] = f"{i} of {len(parts)}"
+                pull(*span)
+                mark(part, "yes")
     finally:
         status["filling"] = None
 
 
 def auto_refresh():
     while True:
-        refresh()
-        fill()
-        time.sleep(6 * 3600)
+        try:
+            refresh()
+            fill()
+            time.sleep(6 * 3600)
+        except Exception as ex:  # already shown on the page
+            app.logger.warning("arXiv: %s", ex)
+            time.sleep(600)
 
 
 def words(text):
     return [w for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in STOP and len(w) > 1][:8]
+
+
+def load(con, numbers, owner="host"):
+    """The papers with these row numbers, in the same order."""
+    rows = con.execute("SELECT p.*, f.title, f.abstract, f.authors, EXISTS(SELECT 1 FROM saves s "
+                       "WHERE s.owner=? AND s.id=p.id) AS saved FROM papers p JOIN fts f ON f.rowid=p.n "
+                       f"WHERE p.n IN ({','.join('?' * len(numbers))})", [owner, *numbers])
+    found = {r["n"]: dict(r, url="https://arxiv.org/abs/" + r["id"]) for r in rows}
+    return [found[n] for n in numbers if n in found]
 
 
 def search(text="", category="", limit=40, offset=0, sort="", surveys=False, saved=False,
@@ -178,27 +249,29 @@ def search(text="", category="", limit=40, offset=0, sort="", surveys=False, sav
     terms = words(text)
     if text.strip() and not terms:
         return [], 0
-    sql, where, args = "FROM papers p LEFT JOIN saves s ON s.id=p.id AND s.owner=?", ["1"], [owner]
+    sql, where, args = "FROM papers p", ["1"], []
     order = "p.published DESC, p.id DESC"
     if terms:
-        sql += " JOIN fts ON fts.id=p.id"
+        sql = "FROM fts JOIN papers p ON p.n=fts.rowid"
+        if sort != "newest":
+            order = "bm25(fts, 8, 1, 2)"
+    if saved:
+        sql += " JOIN saves s ON s.id=p.id AND s.owner=?"
+        args.append(owner)
+    if terms:
         where.append("fts MATCH ?")
         args.append(" AND ".join(f'"{t}"' for t in terms))
-        if sort != "newest":
-            order = "bm25(fts, 0, 8, 1, 2)"
     if category:
         where.append("(' ' || p.categories || ' ') LIKE ?")
         args.append(f"% {category} %")
     if surveys:
-        where.append("is_survey(p.title)")
-    if saved:
-        where.append("s.id IS NOT NULL")
+        where.append("p.survey")
     sql += " WHERE " + " AND ".join(where)
     with db() as con:
         total = con.execute("SELECT COUNT(*) " + sql, args).fetchone()[0]
-        rows = con.execute(f"SELECT p.*, s.id IS NOT NULL AS saved {sql} ORDER BY {order} "
-                           "LIMIT ? OFFSET ?", args + [limit, offset])
-        return [dict(r, survey=is_survey(r)) for r in rows], total
+        numbers = [r[0] for r in con.execute(f"SELECT p.n {sql} ORDER BY {order} LIMIT ? OFFSET ?",
+                                             args + [limit, offset])]
+        return load(con, numbers, owner), total
 
 
 def ollama_open(path, body=None):
@@ -303,15 +376,16 @@ def is_survey(paper):
     return any(f" {s} " in title for s in SURVEY)
 
 
-def match_groups(groups, limit=8, in_title=0, newest=False):
+def match_groups(groups, limit=8, in_title=0, newest=False, among=None):
     """Local papers matching every group, the first `in_title` of them in the title."""
     query = " AND ".join(("title : " if i < in_title else "") + "("
                          + " OR ".join(f'"{t}"' for t in g) + ")" for i, g in enumerate(groups))
+    only = f"AND p.id IN ({','.join('?' * len(among))}) " if among is not None else ""
     with db() as con:
-        return [dict(r) for r in con.execute(
-            "SELECT p.* FROM fts JOIN papers p ON p.id=fts.id WHERE fts MATCH ? "
-            f"ORDER BY {'p.published DESC' if newest else 'bm25(fts, 0, 8, 1, 2)'} LIMIT ?",
-            (query, limit))]
+        return load(con, [r[0] for r in con.execute(
+            f"SELECT p.n FROM fts JOIN papers p ON p.n=fts.rowid WHERE fts MATCH ? {only}"
+            f"ORDER BY {'p.published DESC' if newest else 'bm25(fts, 8, 1, 2)'} LIMIT ?",
+            (query, *(among or []), limit))])
 
 
 def from_arxiv(groups, extra="", n=10, newest=False):
@@ -325,8 +399,8 @@ def from_arxiv(groups, extra="", n=10, newest=False):
         try:
             when, batch = arxiv_cache.get(key, (0, None))
             if time.time() - when > 3600:
-                batch = arxiv(f"cat:cs.* AND {query}{extra}", n=n, timeout=20,
-                              sort="submittedDate" if newest else "relevance")
+                batch, _ = arxiv(f"cat:cs.* AND {query}{extra}", n=n, timeout=20,
+                                 sort="submittedDate" if newest else "relevance")
                 save(batch)
                 if len(arxiv_cache) > 200:
                     arxiv_cache.clear()
@@ -343,9 +417,13 @@ def from_arxiv(groups, extra="", n=10, newest=False):
 
 def candidates(groups, understand, newest=False):
     found = []
-    if understand:
-        found += from_arxiv(groups[:2], " AND " + title_is_survey(), newest=newest)
-    found += from_arxiv(groups, newest=newest)
+    asking[0] += 1
+    try:
+        if understand:
+            found += from_arxiv(groups[:2], " AND " + title_is_survey(), newest=newest)
+        found += from_arxiv(groups, newest=newest)
+    finally:
+        asking[0] -= 1
     for size in range(len(groups), 0, -1):
         local = match_groups(groups[:size], in_title=int(newest), newest=newest)
         if local:
@@ -382,7 +460,8 @@ def pick(message, groups, papers, understand, newest=False, limit=6):
 
 def plain_pick(groups, papers, understand, newest=False, limit=6):
     """Without a model, keep only papers with every keyword, the main ones in the title."""
-    strict = {p["id"] for p in match_groups(groups, limit=1000, in_title=2)}
+    strict = {p["id"] for p in match_groups(groups, limit=len(papers), in_title=2,
+                                                   among=[p["id"] for p in papers])}
     return arrange([p for p in papers if p["id"] in strict], understand, newest)[:limit]
 
 
@@ -652,6 +731,7 @@ def already_running():
 
 def start():
     """Start answering this PC, and keep the papers up to date in the background."""
+    init()  # not on import: an older copy may still be using the database
     # leave requests out of the log: they contain what people search for
     logging.getLogger("werkzeug").addFilter(lambda r: " HTTP/" not in r.getMessage())
     server = make_server("127.0.0.1", PORT, app, threaded=True)
@@ -659,7 +739,6 @@ def start():
     threading.Thread(target=auto_refresh, daemon=True).start()
 
 
-init()
 if __name__ == "__main__":
     if already_running():
         sys.exit(f"Paperdesk, or another program, is already running on port {PORT}. If it's "

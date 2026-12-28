@@ -1,6 +1,6 @@
 # Paperdesk
 
-Paperdesk finds computer science papers on arXiv. You can browse and search a local library of recent papers and surveys, or describe what you're working on and get up to six papers that fit, with a short explanation of what each one adds.
+Paperdesk finds computer science papers on arXiv. You can browse and search a local library of every CS paper since 2024 (more than 460,000) plus older surveys, or describe what you're working on and get up to six papers that fit, with a short explanation of what each one adds.
 
 It runs on your own PC. Written answers come from a local model through [Ollama](https://ollama.com), so there's no account or API key.
 
@@ -25,7 +25,7 @@ You need [Python 3](https://www.python.org/downloads/) with **Add python.exe to 
 2. Open the `paperdesk` folder and double-click `install.bat`. It installs what Paperdesk needs into a `.venv` folder and adds Paperdesk to your desktop and Start menu.
 3. Open **Paperdesk** from the desktop or Start menu.
 
-The first papers appear within seconds. Paperdesk then spends a few minutes adding recent papers and surveys for each field, and you can use it while it does.
+The first papers appear within seconds. Paperdesk then downloads the rest of the library in the background, which takes roughly 30 to 60 minutes and 1.3 GB of disk space. You can use it meanwhile, and if you close it, it carries on from the same month next time. To download less, or go further back, set `PAPERS_SINCE` (see [Settings](#settings)).
 
 If you move the folder, delete `.venv` and run `install.bat` again.
 
@@ -91,6 +91,7 @@ Paperdesk reads these environment variables when it starts:
 |---|---|---|
 | `OLLAMA_MODEL` | Chosen as described above | The model that picks search terms, checks papers and writes answers |
 | `OLLAMA_URL` | `http://127.0.0.1:11434` | Where Ollama is running |
+| `PAPERS_SINCE` | `2024` | The first year to download in full. `2026` is quicker and smaller. Older surveys are included either way. Raising it later doesn't remove papers you already have. |
 | `PORT` | `5000` | The port Paperdesk uses |
 
 To set one for the Windows app, run this in a terminal, then close and reopen Paperdesk:
@@ -107,7 +108,7 @@ OLLAMA_MODEL=qwen3:14b ./run.sh
 
 ## Your data
 
-- **Stored on your PC:** papers, saved lists and the visitor list are in `papers.db`, next to `app.py`. Git ignores this file because it holds visitors' network addresses. To back up your library, close Paperdesk and copy it. If you delete it, Paperdesk downloads the papers again, but saved lists are lost.
+- **Stored on your PC:** papers, saved lists and the visitor list are in `papers.db`, next to `app.py`. Git ignores this file because it holds visitors' network addresses. To back up your library, close Paperdesk and copy it, along with `papers.db-wal` if there is one. If you delete it, Paperdesk downloads the papers again, but saved lists are lost.
 - **Sent to arXiv:** the search terms taken from your questions. The search box at the top only looks through your local library.
 - **Sent to Ollama:** your question, the recent conversation and the abstracts. This stays on your PC unless you change `OLLAMA_URL`.
 - **Loaded from Google Fonts:** the typeface, so Google sees a request when a page opens. Without a connection, Paperdesk uses a system font.
@@ -118,7 +119,7 @@ OLLAMA_MODEL=qwen3:14b ./run.sh
 |---|---|
 | "Paperdesk is already running outside this window" | Close the `run.bat` window. If it isn't open, another program is using port 5000, so set `PORT` to another number. |
 | "Ollama isn't answering" | Start Ollama and check that `ollama list` shows a chat model. You can use **Sources only** in the meantime. |
-| "Couldn't reach arXiv" | Check your connection. Paperdesk tries again every 6 hours and each time it starts. |
+| "Couldn't reach arXiv" | Check your connection. Paperdesk tries again every 10 minutes and each time it starts. |
 | The first answer is slow | Ollama is loading the model. It stays loaded for 15 minutes after each question. |
 | Another device can't connect | Check that it's on the same network, that hosting is on, and that Windows Firewall allows Python. If you allowed private networks only, your Wi-Fi also has to be set to **Private network** in Windows Settings > Network & internet. |
 | The app doesn't open | Look in `%LOCALAPPDATA%\Paperdesk\paperdesk.log`. |
@@ -134,7 +135,7 @@ When you ask a question, Paperdesk:
 
 If the model isn't available, steps 1 and 3 fall back to matching your own words.
 
-arXiv asks for at most one request every 3 seconds, so requests wait their turn. Repeated searches are remembered for an hour, and new papers are fetched every 6 hours.
+arXiv asks for at most one request every 3 seconds, so requests wait their turn. Repeated searches are remembered for an hour. New papers are fetched when Paperdesk starts and every 6 hours after that, going back to two weeks before the last complete check, so it catches up if it was closed for a while.
 
 | File | What's in it |
 |---|---|
