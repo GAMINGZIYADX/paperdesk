@@ -45,11 +45,7 @@ Browsing, searching and **Sources only** work without this step.
 
 `qwen3:14b` is a 9.3 GB download and used about 9 GB of graphics memory in testing. Models around 2B were noticeably worse at this job: `gemma2:2b`, for example, often kept papers that had nothing to do with the question.
 
-Paperdesk chooses a model in this order:
-
-1. The one named in `OLLAMA_MODEL`
-2. `qwythos`, the author's local model, if you have it
-3. The first chat model Ollama lists, which is usually the one you installed last
+Paperdesk uses the first chat model Ollama lists, which is usually the one you installed last. To choose another, set `OLLAMA_MODEL` (see [Settings](#settings)).
 
 ## Ask for sources
 
@@ -85,26 +81,21 @@ Before you host:
 
 ## Settings
 
-Paperdesk reads these environment variables when it starts:
+To change a setting, create a file named `.env` next to `app.py` with one setting per line, then reopen Paperdesk:
+
+```
+OLLAMA_MODEL=qwen3:14b
+PAPERS_SINCE=2020
+```
+
+Git ignores this file. Environment variables with the same names also work, and win if both are set.
 
 | Variable | Default | What it does |
 |---|---|---|
-| `OLLAMA_MODEL` | Chosen as described above | The model that picks search terms, checks papers and writes answers |
+| `OLLAMA_MODEL` | The first chat model Ollama lists | The model that picks search terms, checks papers and writes answers |
 | `OLLAMA_URL` | `http://127.0.0.1:11434` | Where Ollama is running |
 | `PAPERS_SINCE` | `2024` | The first year to download in full. `2026` is quicker and smaller. Older surveys are included either way. Raising it later doesn't remove papers you already have. |
 | `PORT` | `5000` | The port Paperdesk uses |
-
-To set one for the Windows app, run this in a terminal, then close and reopen Paperdesk:
-
-```
-setx OLLAMA_MODEL qwen3:14b
-```
-
-For a single run on macOS or Linux:
-
-```sh
-OLLAMA_MODEL=qwen3:14b ./run.sh
-```
 
 ## Your data
 
@@ -150,3 +141,7 @@ Papers are stored in SQLite and searched with its built-in full-text index (FTS5
 ## Credits
 
 Thank you to arXiv for use of its open access interoperability. Paperdesk isn't affiliated with or endorsed by arXiv.
+
+## License
+
+[MIT](LICENSE). Papers and abstracts belong to their authors.

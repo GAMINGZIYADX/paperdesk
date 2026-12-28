@@ -1,6 +1,9 @@
 # Papers, saved lists and visitor addresses: never commit these
 papers.db*
 
+# Your own settings
+.env
+
 .venv/
 __pycache__/
 *.log

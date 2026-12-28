@@ -7,8 +7,13 @@ from werkzeug.serving import make_server
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DB = os.path.join(HERE, "papers.db")
+if os.path.exists(os.path.join(HERE, ".env")):  # your own settings, one NAME=value per line
+    with open(os.path.join(HERE, ".env"), encoding="utf-8-sig") as settings:
+        for line in settings:
+            name, equals, value = line.partition("=")
+            if equals and not name.lstrip().startswith("#"):
+                os.environ.setdefault(name.strip(), value.strip())
 OLLAMA = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
-DEFAULT_MODEL = "qwythos"  # used when installed, unless OLLAMA_MODEL is set
 ARXIV = "https://export.arxiv.org/api/query"
 A = "{http://www.w3.org/2005/Atom}"
 STOP = set("""a an and are about any can could find for from give have how i in is it me my of on or
@@ -358,7 +363,7 @@ def model_name():
     names = [m["name"] for m in ollama("/api/tags")["models"] if "embed" not in m["name"]]
     if not names:
         raise RuntimeError("no chat model installed, run: ollama pull qwen3:4b")
-    return next((n for n in names if n.split(":")[0] == DEFAULT_MODEL), names[0])
+    return names[0]
 
 
 def ask_json(system, user, schema):
@@ -819,7 +824,7 @@ if __name__ == "__main__":
         sys.exit(f"Paperdesk, or another program, is already running on port {PORT}. If it's "
                  "Paperdesk, use the window that's already open, or close it and try again.")
     start()
-    print("Paperdesk is running. Press Ctrl+C to stop it.")
+    print(f"Open http://127.0.0.1:{PORT}\nPaperdesk is running. Press Ctrl+C to stop it.")
     try:
         while True:
             time.sleep(3600)
